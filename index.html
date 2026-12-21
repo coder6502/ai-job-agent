@@ -193,9 +193,43 @@ input:checked+.slider:before{transform:translateX(18px);background:white}
 .empty{text-align:center;padding:2.5rem;color:var(--color-text-secondary);font-size:13px}
 #toast{position:fixed;bottom:24px;right:24px;background:linear-gradient(180deg, rgba(26,34,53,0.98), rgba(15,20,32,0.98));border:1px solid var(--color-border-secondary);color:#fff;padding:13px 24px;border-radius:var(--border-radius-md);font-size:13px;opacity:0;transition:all 0.3s cubic-bezier(0.16, 1, 0.3, 1);pointer-events:none;z-index:99999;box-shadow: 0 16px 40px rgba(0,0,0,0.5);transform: translateY(12px);}
 #toast.show{opacity: 1; transform: translateY(0);}
+
+/* === CINEMATIC HIGH-TECH UI v2 === */
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500&display=swap');
+body{background:#05070d}
+body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(600px 400px at 15% 0%,rgba(99,102,241,.28),transparent 60%),radial-gradient(700px 500px at 90% 10%,rgba(34,211,238,.16),transparent 60%),radial-gradient(600px 600px at 50% 110%,rgba(139,92,246,.18),transparent 60%);animation:aurora 18s ease-in-out infinite alternate}
+body::after{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.05;background-image:linear-gradient(rgba(255,255,255,.6) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.6) 1px,transparent 1px);background-size:72px 72px;mask-image:radial-gradient(ellipse at 50% 0%,#000 0%,transparent 70%)}
+@keyframes aurora{from{transform:translate3d(-2%,-1%,0) scale(1)}to{transform:translate3d(2%,2%,0) scale(1.06)}}
+#fx-canvas{position:fixed;inset:0;z-index:0;pointer-events:none}
+.ln-headline,.logo,.ln-logo{font-family:'Space Grotesk',sans-serif}
+.ln-headline{font-size:clamp(2.4rem,7vw,4.5rem)}
+.app{max-width:1180px;width:100%}
+.card,.job-card,.m,.auth-frame{backdrop-filter:blur(16px);background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.02));border:1px solid rgba(255,255,255,.09);box-shadow:0 20px 50px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.08)}
+.job-card{border-radius:18px;animation:fadeInUp .5s both}
+.job-card:hover{transform:translateY(-3px);border-color:rgba(34,211,238,.45);box-shadow:0 18px 40px rgba(99,102,241,.25)}
+.match-ring{font-family:'JetBrains Mono',monospace;box-shadow:0 0 18px rgba(99,102,241,.35)}
+.tabs{position:sticky;top:0;z-index:50;background:rgba(5,7,13,.82);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:6px}
+.tab{border-radius:12px;border-bottom:none!important;min-height:44px}
+.tab.active{background:linear-gradient(135deg,rgba(99,102,241,.35),rgba(34,211,238,.18));color:#fff}
+button{min-height:44px}
+@media(max-width:768px){
+ .ln-nav{padding:1rem}.ln-actions{gap:.6rem}.ln-btn-signup{padding:10px 16px}
+ .ln-hero{margin-top:2.5rem;padding:0 1rem}.ln-subtext{font-size:16px}.ln-social{margin-top:3rem}
+ .app{padding:1rem .75rem 6.5rem}
+ .topbar{flex-wrap:wrap;gap:10px}
+ .tabs{position:fixed;left:10px;right:10px;bottom:10px;top:auto;margin:0;overflow-x:auto;box-shadow:0 18px 40px rgba(0,0,0,.55)}
+ .tab{flex:1;justify-content:center;padding:10px 8px;font-size:12px;white-space:nowrap}
+ .mg{grid-template-columns:repeat(2,1fr)}
+ .row2,.row3{grid-template-columns:1fr}
+ .auth-frame{margin:1rem;padding:1.5rem;max-height:92vh;overflow-y:auto}
+ .jc-bot{flex-wrap:wrap;gap:10px}
+ #toast{left:12px;right:12px;bottom:84px;text-align:center}
+ input,select,textarea{font-size:16px}
+}
+@media(prefers-reduced-motion:reduce){body::before{animation:none}.job-card,.panel{animation:none}}
 </style>
 </head>
-<body>
+<body><canvas id="fx-canvas"></canvas><script>(function(){if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;var c=document.getElementById('fx-canvas'),x=c.getContext('2d'),w,h,ps=[];function rs(){w=c.width=innerWidth;h=c.height=innerHeight;var n=innerWidth<768?55:130;ps=Array.from({length:n},function(){return{x:Math.random()*w,y:Math.random()*h,r:Math.random()*1.6+.3,s:Math.random()*.35+.08,o:Math.random()*.7+.2}})}rs();addEventListener('resize',rs);(function loop(){x.clearRect(0,0,w,h);ps.forEach(function(p){p.y-=p.s;if(p.y<0){p.y=h;p.x=Math.random()*w}x.beginPath();x.arc(p.x,p.y,p.r,0,7);x.fillStyle='rgba(165,180,252,'+p.o+')';x.fill()});requestAnimationFrame(loop)})()})();</script>
 
 <!-- PUBLIC DYNAMIC LANDING PORTAL INTERFACE -->
 <div id="landing-viewport">
