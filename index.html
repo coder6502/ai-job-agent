@@ -287,6 +287,7 @@ input:checked+.slider:before{transform:translateX(18px);background:white}
       <div class="dot" id="agent-dot"></div>
       <span id="agent-lbl">Agent active</span>
       <button onclick="toggleAgent()" style="font-size:11px;padding:3px 10px;margin-left:4px" id="agent-btn">Pause</button>
+      <button onclick="handleLogout()" style="font-size:11px;padding:3px 10px;margin-left:4px">Log out</button>
     </div>
   </div>
 
@@ -313,7 +314,7 @@ input:checked+.slider:before{transform:translateX(18px);background:white}
     <div class="card" style="background:var(--color-background-secondary);border:none">
       <div style="font-size:12px;font-weight:500;margin-bottom:8px">Quick actions</div>
       <div>
-        <span class="chip" onclick="sendPrompt('Find me the best software engineering internships and entry level jobs in India right now for a CS/IT/ECE student')">Find jobs now ↗</span>
+        <span class="chip" onclick="findJobsNow()">Find jobs now ↗</span>
         <span class="chip" onclick="sendPrompt('Write a cold email to a recruiter at a top tech company in India for a software engineering internship')">Cold email ↗</span>
         <span class="chip" onclick="sendPrompt('Analyze my rejection pattern and tell me what I should change in my applications to get more interview calls')">Fix rejections ↗</span>
         <span class="chip" onclick="sendPrompt('What are the top 20 companies hiring freshers and interns in India for software engineering roles in 2025-2026?')">Top companies ↗</span>
@@ -400,7 +401,7 @@ input:checked+.slider:before{transform:translateX(18px);background:white}
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <select id="jf-type" onchange="renderJobs()" style="width:auto;font-size:12px;padding:4px 8px"><option value="">All types</option><option>Internship</option><option>Full-time</option></select>
         <button onclick="addJobPrompt()" style="font-size:12px;margin-left:auto"><i class="ti ti-plus" aria-hidden="true"></i> Add Job</button>
-        <button onclick="simulateScan()" style="font-size:12px;"><i class="ti ti-refresh" aria-hidden="true"></i> Scan now</button>
+        <button id="scan-btn" onclick="simulateScan()" style="font-size:12px;"><i class="ti ti-refresh" aria-hidden="true"></i> Scan now</button>
       </div>
     </div>
     
@@ -434,7 +435,7 @@ input:checked+.slider:before{transform:translateX(18px);background:white}
       <div class="shd">
         <span class="sec">All applications</span>
         <select id="af-status" onchange="renderApplied()" style="width:auto;font-size:12px;padding:4px 8px">
-          <option value="">All</option><option>Auto-applied</option><option>Manually applied</option><option>Interview</option><option>Rejected</option><option>Offered</option>
+          <option value="">All</option><option>Applied</option><option>Auto-applied</option><option>Manually applied</option><option>Interview</option><option>Rejected</option><option>Offered</option>
         </select>
       </div>
       <div id="applied-list"></div>
@@ -522,6 +523,21 @@ let state={
   ]
 };
 
+function escapeHtml(str){return String(str??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function safeUrl(u){try{const x=new URL(String(u||''));return (x.protocol==='http:'||x.protocol==='https:')?x.href:null;}catch{return null;}}
+function profileComplete(pr){pr=pr||state.profile||{};return !!(pr.degree&&pr.branch&&pr.role_type&&Array.isArray(pr.skills)&&pr.skills.length);}
+function requireCompleteProfile(){if(profileComplete())return true;sw('profile');toast('Complete degree, branch, role type and skills first.');return false;}
+function clearState(){currentUserInstance=null;state={agentOn:true,profile:{},skills:[],locs:[],cos:[],jobs:[],agentLog:[]};
+ ['p-name','p-email','p-phone','p-loc','p-li','p-gh','p-deg','p-branch','p-yr','p-col','p-cgpa','p-rtype','p-wmode','p-summary','chat-in'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
+ ['skills-list','locs-list','cos-list','jobs-list','applied-list','dash-jobs','dash-metrics','app-metrics','agent-log'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+ const cm=document.getElementById('chat-msgs');if(cm)cm.innerHTML='<div class="ai-box">Hi! I\'m your AI job agent. What do you need help with?</div>';calcPc();}
+async function enterApp(user){clearState();currentUserInstance=user;closeAuthModal();document.getElementById('landing-viewport').style.display='none';document.getElementById('main-application').style.display='block';await pullProfileFromCloud();await pullStateFromCloud();if(profileComplete())sw('dash');}
+function exitApp(){clearState();document.getElementById('main-application').style.display='none';document.getElementById('landing-viewport').style.display='';}
+async function handleLogout(){try{await supabaseClient.auth.signOut();}catch(e){console.error(e);}exitApp();toast('Logged out.');}
+async function restoreSession(){if(!supabaseClient)return;const {data}=await supabaseClient.auth.getSession();if(data?.session?.user)await enterApp(data.session.user);
+ supabaseClient.auth.onAuthStateChange(async(event,session)=>{if(event==='SIGNED_OUT')exitApp();else if(event==='SIGNED_IN'&&session?.user&&currentUserInstance?.id!==session.user.id)await enterApp(session.user);});}
+document.addEventListener('DOMContentLoaded',restoreSession);
+
 // --- DYNAMIC VIEWPORT & MODAL CONTROL LOGIC ---
 function openAuthModal(viewType) {
   const modalWrapper = document.getElementById('auth-modal-wrapper');
@@ -569,24 +585,9 @@ async function handleSignUp() {
   if (error) return toast(error.message);
   
   if (!data.session) { closeAuthModal(); return toast('Account created. Confirm your email, then log in.'); }
-  currentUserInstance = data.user;
-  if(currentUserInstance) {
-    const initialProfilePayload = {
-      id: currentUserInstance.id,
-      name: name,
-      email: email,
-      updated_at: new Date().toISOString()
-    };
-    await supabaseClient.from('profiles').upsert(initialProfilePayload);
-  }
-  
-  closeAuthModal();
-  document.getElementById('landing-viewport').style.display = 'none';
-  document.getElementById('main-application').style.display = 'block';
-  toast("Welcome to your dashboard workspace!");
-  
-  await pullStateFromCloud();
-  await pullProfileFromCloud();
+  const {error:profileError}=await supabaseClient.from('profiles').upsert({id:data.user.id,name,email,updated_at:new Date().toISOString()});
+  await enterApp(data.user);
+  toast(profileError?('Profile setup failed: '+profileError.message+' — complete your profile to continue.'):'Welcome! Complete your profile to get job matches.');
 }
 
 async function handleLogin() {
@@ -597,14 +598,7 @@ async function handleLogin() {
   const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
   if (error) return toast(error.message);
   
-  currentUserInstance = data.user;
-  closeAuthModal();
-  document.getElementById('landing-viewport').style.display = 'none';
-  document.getElementById('main-application').style.display = 'block';
-  toast("Logged in successfully!");
-  
-  await pullStateFromCloud();
-  await pullProfileFromCloud();
+  await enterApp(data.user);toast("Logged in successfully!");
 }
 
 async function pullStateFromCloud() {
@@ -626,34 +620,14 @@ async function pullStateFromCloud() {
 
 async function pullProfileFromCloud() {
   if (!currentUserInstance) return;
-  const { data, error } = await supabaseClient
-    .from('profiles')
-    .select('*')
-    .eq('id', currentUserInstance.id)
-    .single();
-    
-   if (!error && data) {
-    state.profile = data;
-    document.getElementById('p-name').value = data.name || '';
-    document.getElementById('p-email').value = data.email || '';
-    document.getElementById('p-phone').value = data.phone || '';
-    document.getElementById('p-loc').value = data.location || '';
-    document.getElementById('p-li').value = data.linkedin_url || '';
-    document.getElementById('p-gh').value = data.github_url || '';
-    document.getElementById('p-deg').value = data.degree || '';
-    document.getElementById('p-branch').value = data.branch || '';
-    document.getElementById('p-yr').value = data.grad_year || '';
-    document.getElementById('p-col').value = data.college || '';
-    document.getElementById('p-cgpa').value = data.cgpa || '';
-    document.getElementById('p-rtype').value = data.role_type || '';
-    document.getElementById('p-wmode').value = data.work_mode || '';
-    document.getElementById('p-summary').value = data.summary || '';
-    
-    state.skills = data.skills || [];
-    renderTag('skills-list', 'skills');
-    calcPc();
-    if(!data.degree || !data.branch || !data.role_type || !(data.skills||[]).length){ sw('profile'); toast('Complete your profile first to get job matches.'); }
-  }
+  const { data, error } = await supabaseClient.from('profiles').select('*').eq('id', currentUserInstance.id).maybeSingle();
+  if (error) { state.profile={}; toast('Profile load failed: '+error.message); sw('profile'); return; }
+  if (!data) { state.profile={}; document.getElementById('p-name').value=currentUserInstance.user_metadata?.full_name||''; document.getElementById('p-email').value=currentUserInstance.email||''; calcPc(); sw('profile'); toast('Complete your profile first to get job matches.'); return; }
+  state.profile=data;
+  const set=(id,v)=>{document.getElementById(id).value=v||'';};
+  set('p-name',data.name);set('p-email',data.email);set('p-phone',data.phone);set('p-loc',data.location);set('p-li',data.linkedin_url);set('p-gh',data.github_url);set('p-deg',data.degree);set('p-branch',data.branch);set('p-yr',data.grad_year);set('p-col',data.college);set('p-cgpa',data.cgpa);set('p-rtype',data.role_type);set('p-wmode',data.work_mode);set('p-summary',data.summary);
+  state.skills=Array.isArray(data.skills)?data.skills:[];renderTag('skills-list','skills');calcPc();
+  if(!profileComplete()){sw('profile');toast('Complete degree, branch, role type and skills first.');}
 }
 
 async function saveProfile() {
@@ -696,6 +670,7 @@ async function saveProfile() {
 }
 
 async function saveJob() {
+  if(!currentUserInstance||!requireCompleteProfile())return;
   const co = document.getElementById('aj-co').value.trim();
   const role = document.getElementById('aj-role').value.trim();
   if(!co||!role) return toast('Fields cannot remain empty');
@@ -722,25 +697,28 @@ async function saveJob() {
 }
 
 async function approveJob(id) {
-  const { error } = await supabaseClient.from('user_jobs').update({ status: 'Auto-applied' }).eq('id', id);
+  if(!currentUserInstance)return;
+  const { error } = await supabaseClient.from('user_jobs').update({ status: 'Applied' }).eq('id', id).eq('user_id', currentUserInstance.id);
   if (error) toast("Sync error: " + error.message);
   else { toast("Marked applied. Complete the form on the company site."); await pullStateFromCloud(); }
 }
+async function applyJobById(id){const j=state.jobs.find(x=>String(x.id)===String(id));const url=safeUrl(j?.apply_url);if(!url)return toast('No valid apply link for this job.');window.open(url,'_blank','noopener,noreferrer');await approveJob(id);}
 
 async function skipJob(id) {
-  const { error } = await supabaseClient.from('user_jobs').update({ status: 'Rejected' }).eq('id', id);
+  const { error } = await supabaseClient.from('user_jobs').update({ status: 'Rejected' }).eq('id', id).eq('user_id', currentUserInstance?.id);
   if (error) toast("Mutation error: " + error.message);
   else { toast("Archived safely."); await pullStateFromCloud(); }
 }
 
 async function updateAppStatus(id, val) {
-  const { error } = await supabaseClient.from('user_jobs').update({ status: val }).eq('id', id);
+  const { error } = await supabaseClient.from('user_jobs').update({ status: val }).eq('id', id).eq('user_id', currentUserInstance?.id);
   if (error) toast("Failed mutating pipeline: " + error.message);
   else { toast("Database record synchronized."); await pullStateFromCloud(); }
 }
 
 // --- RENDER COMPONENT CONTROLLERS ---
 function sw(name){
+  if(name==='jobs'&&currentUserInstance&&!profileComplete()){name='profile';toast('Complete degree, branch, role type and skills first.');}
   const tabs=['dash','profile','jobs','applied','settings','ai'];
   document.querySelectorAll('.tab').forEach((t,i)=>{t.classList.remove('active');if(tabs[i]===name)t.classList.add('active')});
   document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
@@ -775,7 +753,7 @@ function renderDash(){
   const pendingJobs = state.jobs.filter(j => j.status === 'Pending' || j.status === 'pending');
   const total = state.jobs.length;
   const interviews = state.jobs.filter(a=>a.status==='Interview').length;
-  const auto = state.jobs.filter(a=>a.status==='Auto-applied').length;
+  const auto = state.jobs.filter(a=>['Applied','Auto-applied','Manually applied'].includes(a.status)).length;
   
   const metrics = document.getElementById('dash-metrics');
   if(metrics) {
@@ -783,7 +761,7 @@ function renderDash(){
       <div class="m"><div class="mv">${total}</div><div class="ml">Total tracked</div></div>
       <div class="m"><div class="mv">${pendingJobs.length}</div><div class="ml">New matches</div></div>
       <div class="m"><div class="mv">${interviews}</div><div class="ml">Interviews</div></div>
-      <div class="m"><div class="mv">${auto}</div><div class="ml">Auto-applied</div></div>`;
+      <div class="m"><div class="mv">${auto}</div><div class="ml">Applied</div></div>`;
   }
     
   const now=new Date();
@@ -794,9 +772,9 @@ function renderDash(){
   if(al) {
     al.innerHTML=state.agentLog.map(l=>`
       <div class="log-item">
-        <div class="log-dot" style="background:${l.color}"></div>
-        <div style="flex:1">${l.msg}</div>
-        <div style="color:var(--color-text-secondary);white-space:nowrap">${l.time}</div>
+        <div class="log-dot" style="background:${/^#[0-9a-f]{3,8}$/i.test(l.color||'')?l.color:'#6366f1'}"></div>
+        <div style="flex:1">${escapeHtml(l.msg)}</div>
+        <div style="color:var(--color-text-secondary);white-space:nowrap">${escapeHtml(l.time)}</div>
       </div>`).join('');
   }
     
@@ -807,18 +785,18 @@ function renderDash(){
       return;
     }
     dj.innerHTML=pendingJobs.slice(0,3).map(j=>{
-      const score = j.match_score || j.match || 75;
+      const rawScore=Number(j.match_score ?? j.match);const score=Number.isFinite(rawScore)&&rawScore>0?rawScore:0;const scoreLabel=score?score+'%':'—';
       const mc=matchColor(score);
       return`<div class="job-card">
         <div class="jc-top">
-          <div><div class="jc-co">${j.company}</div><div class="jc-role">${j.role} · ${j.location || 'Remote'}</div></div>
-          <div class="match-ring" style="background:${mc.bg};color:${mc.col};border-color:${mc.bd}">${score}%</div>
+          <div><div class="jc-co">${escapeHtml(j.company)}</div><div class="jc-role">${escapeHtml(j.role)} · ${escapeHtml(j.location || 'Remote')}</div></div>
+          <div class="match-ring" style="background:${mc.bg};color:${mc.col};border-color:${mc.bd}">${scoreLabel}</div>
         </div>
         <div class="jc-bot" style="margin-top:10px">
-          <span style="font-size:11px;color:var(--color-text-secondary)">${j.type || 'Full-time'}</span>
+          <span style="font-size:11px;color:var(--color-text-secondary)">${escapeHtml(j.type || 'Full-time')}</span>
           <div style="display:flex;gap:6px">
-            <button onclick="window.open('${j.apply_url || '#'}', '_blank'); approveJob('${j.id}')" style="font-size:11px;padding:4px 10px" class="bp">Apply ↗</button>
-            <button onclick="skipJob('${j.id}')" style="font-size:11px;padding:4px 10px">Skip</button>
+            <button data-id="${escapeHtml(j.id)}" onclick="applyJobById(this.dataset.id)" style="font-size:11px;padding:4px 10px" class="bp">Apply ↗</button>
+            <button data-id="${escapeHtml(j.id)}" onclick="skipJob(this.dataset.id)" style="font-size:11px;padding:4px 10px">Skip</button>
           </div>
         </div>
       </div>`;
@@ -836,18 +814,18 @@ function renderJobs(){
   if(!pendingJobs.length){el.innerHTML='<div class="empty">No remaining matches inside stack.</div>';return;}
   
   el.innerHTML=pendingJobs.map(j=>{
-    const score = j.match_score || j.match || 75;
+    const rawScore=Number(j.match_score ?? j.match);const score=Number.isFinite(rawScore)&&rawScore>0?rawScore:0;const scoreLabel=score?score+'%':'—';
     const mc=matchColor(score);
     return`<div class="job-card">
       <div class="jc-top">
-        <div><div class="jc-co">${j.company}</div><div class="jc-role">${j.role}</div></div>
-        <div class="match-ring" style="background:${mc.bg};color:${mc.col};border-color:${mc.bd}">${score}%</div>
+        <div><div class="jc-co">${escapeHtml(j.company)}</div><div class="jc-role">${escapeHtml(j.role)}</div></div>
+        <div class="match-ring" style="background:${mc.bg};color:${mc.col};border-color:${mc.bd}">${scoreLabel}</div>
       </div>
       <div class="jc-bot" style="margin-top:12px">
-        <span style="font-size:11px;color:var(--color-text-secondary)">${j.location || 'Remote'} · ${j.type || 'Full-time'}</span>
+        <span style="font-size:11px;color:var(--color-text-secondary)">${escapeHtml(j.location || 'Remote')} · ${escapeHtml(j.type || 'Full-time')}</span>
         <div style="display:flex;gap:6px">
-          <button onclick="window.open('${j.apply_url || '#'}', '_blank'); approveJob('${j.id}')" style="font-size:11px;padding:4px 10px" class="bp">Apply ↗</button>
-          <button onclick="skipJob('${j.id}')" style="font-size:11px;padding:4px 10px">Skip</button>
+          <button data-id="${escapeHtml(j.id)}" onclick="applyJobById(this.dataset.id)" style="font-size:11px;padding:4px 10px" class="bp">Apply ↗</button>
+          <button data-id="${escapeHtml(j.id)}" onclick="skipJob(this.dataset.id)" style="font-size:11px;padding:4px 10px">Skip</button>
         </div>
       </div>
     </div>`;
@@ -859,16 +837,16 @@ function renderApplied(){
   let list=state.jobs.filter(j=>j.status!=='Pending' && j.status!=='pending');
   if(filter)list=list.filter(a=>a.status===filter);
   
-  const total = state.jobs.length;
+  const total = state.jobs.filter(a=>['Applied','Auto-applied','Manually applied','Interview','Offered'].includes(a.status)).length;
   const interviews = state.jobs.filter(a=>a.status==='Interview').length;
-  const auto = state.jobs.filter(a=>a.status==='Auto-applied').length;
+  const auto = state.jobs.filter(a=>['Applied','Auto-applied','Manually applied'].includes(a.status)).length;
   const offered = state.jobs.filter(a=>a.status==='Offered').length;
   
   const am = document.getElementById('app-metrics');
   if(am) {
     am.innerHTML=`
       <div class="m"><div class="mv">${total}</div><div class="ml">Total applied</div></div>
-      <div class="m"><div class="mv">${auto}</div><div class="ml">Auto-applied</div></div>
+      <div class="m"><div class="mv">${auto}</div><div class="ml">Applied</div></div>
       <div class="m"><div class="mv">${interviews}</div><div class="ml">Interviews</div></div>
       <div class="m"><div class="mv">${offered}</div><div class="ml">Offers</div></div>`;
   }
@@ -877,20 +855,20 @@ function renderApplied(){
   if(!el) return;
   if(!list.length){el.innerHTML='<div class="empty">No processed pipelines detected.</div>';return;}
   
-  const statMap={'Auto-applied':'bg','Manually applied':'bgy','Interview':'by','Rejected':'br','Offered':'bgr'};
+  const statMap={'Applied':'bg','Auto-applied':'bg','Manually applied':'bgy','Interview':'by','Rejected':'br','Offered':'bgr'};
   
   el.innerHTML=list.map(a=>{
-    const score = a.match_score || a.match || 75;
+    const rawScore=Number(a.match_score ?? a.match);const score=Number.isFinite(rawScore)&&rawScore>0?rawScore:0;const scoreLabel=score?score+'%':'—';
     return`<div class="job-card">
       <div class="jc-top">
-        <div><div class="jc-co">${a.company}</div><div class="jc-role">${a.role}</div></div>
-        <div class="match-ring" style="background:${matchColor(score).bg};color:${matchColor(score).col};border-color:${matchColor(score).bd}">${score}%</div>
+        <div><div class="jc-co">${escapeHtml(a.company)}</div><div class="jc-role">${escapeHtml(a.role)}</div></div>
+        <div class="match-ring" style="background:${matchColor(score).bg};color:${matchColor(score).col};border-color:${matchColor(score).bd}">${scoreLabel}</div>
       </div>
       <div class="jc-bot" style="margin-top:12px">
-        <span class="badge ${statMap[a.status]||'bgy'}">${a.status}</span>
+        <span class="badge ${statMap[a.status]||'bgy'}">${escapeHtml(a.status)}</span>
         <div style="display:flex;gap:6px">
-          <select onchange="updateAppStatus('${a.id}',this.value)" style="font-size:11px;padding:3px 6px;width:auto">
-            ${['Auto-applied','Manually applied','Interview','Rejected','Offered'].map(s=>`<option${s===a.status?' selected':''}>${s}</option>`).join('')}
+          <select data-id="${escapeHtml(a.id)}" onchange="updateAppStatus(this.dataset.id,this.value)" style="font-size:11px;padding:3px 6px;width:auto">
+            ${['Applied','Auto-applied','Manually applied','Interview','Rejected','Offered'].map(s=>`<option${s===a.status?' selected':''}>${s}</option>`).join('')}
           </select>
         </div>
       </div>
@@ -901,34 +879,23 @@ function renderApplied(){
 function addJobPrompt(){
   const f = document.getElementById('add-job-form'); if(f) f.style.display = f.style.display==='none'?'block':'none';
 }
-  async function simulateScan() {
+async function findJobsNow(){if(!requireCompleteProfile())return;sw('jobs');await simulateScan();}
+let scanRunning=false;
+async function simulateScan() {
+  if(scanRunning||!currentUserInstance||!requireCompleteProfile())return;
+  scanRunning=true;const btn=document.getElementById('scan-btn');if(btn){btn.disabled=true;btn.textContent='Scanning...';}
   toast('Scanning live job boards...');
   try {
     const { data: sessionData } = await supabaseClient.auth.getSession();
     const accessToken = sessionData?.session?.access_token;
-    const response = await fetch('/api/scan-jobs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        userId: currentUserInstance.id,
-        profile: state.profile,
-        supabaseUrl: SUPABASE_URL,
-        supabaseKey: SUPABASE_ANON_KEY,
-        accessToken: accessToken
-      })
-    });
-    const data = await response.json();
+    if(!accessToken)return toast('Session expired, log in again.');
+    const response = await fetch('/api/scan-jobs', {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+accessToken},body:JSON.stringify({userId:currentUserInstance.id,accessToken})});
+    const data = await response.json().catch(()=>({}));
     if (!response.ok) return toast('Scan error: ' + (data.error || 'failed'));
-    if (data.debug) {
-      const d = data.debug;
-      toast(`Found ${data.inserted || 0} new. [Adzuna:${d.adzuna_count} Jooble:${d.jooble_count} ATS:${d.greenhouse_lever_india_count} Scored:${d.scored_count}]`);
-    } else {
-      toast(data.message ? data.message : `Found ${data.inserted || 0} new matches.`);
-    }
+    toast(data.message ? data.message : `Found ${data.inserted || 0} new matches.`);
     await pullStateFromCloud();
-  } catch (err) {
-    toast('Scan failed — network error.');
-  }
+  } catch (err) { toast('Scan failed — network error.'); }
+  finally { scanRunning=false; if(btn){btn.disabled=false;btn.innerHTML='<i class="ti ti-refresh" aria-hidden="true"></i> Scan now';} }
 }
 function addTag(inId,listId,key){
   const inp=document.getElementById(inId); const val=inp.value.trim(); if(!val)return;
@@ -936,18 +903,19 @@ function addTag(inId,listId,key){
   state[key].push(val); inp.value=''; renderTag(listId,key); calcPc();
 }
 function removeTag(key,val,listId){ state[key]=state[key].filter(x=>x!==val); renderTag(listId,key); calcPc(); }
+function removeTagFromBtn(btn){removeTag(btn.dataset.key,btn.dataset.val,btn.dataset.list);}
 function renderTag(listId,key){
   const el = document.getElementById(listId);
-  if(el) el.innerHTML=state[key].map(v=>`<span class="tag">${v}<button onclick="removeTag('${key}','${v}','${listId}')">×</button></span>`).join('');
+  if(el) el.innerHTML=(state[key]||[]).map(v=>`<span class="tag">${escapeHtml(v)}<button data-key="${escapeHtml(key)}" data-val="${escapeHtml(v)}" data-list="${escapeHtml(listId)}" onclick="removeTagFromBtn(this)">×</button></span>`).join('');
 }
 function calcPc(){
-  const fields=['p-name','p-email','p-phone','p-loc','p-summary'];
-  const filled=fields.filter(id=>document.getElementById(id)?.value.trim()).length;
-  const pct=Math.round((filled/fields.length)*100);
-  const label = document.getElementById('pc-pct');
-  const fill = document.getElementById('pc-fill');
-  if(label) label.textContent=pct;
-  if(fill) fill.style.width=pct+'%';
+  const fields=['p-name','p-email','p-phone','p-loc','p-summary','p-deg','p-branch','p-rtype'];
+  const filled=fields.filter(id=>document.getElementById(id)?.value.trim()).length+(state.skills?.length?1:0);
+  const pct=Math.round((filled/(fields.length+1))*100);
+  const label=document.getElementById('pc-pct'),fill=document.getElementById('pc-fill'),badge=document.getElementById('pc-badge');
+  if(label)label.textContent=pct; if(fill)fill.style.width=pct+'%';
+  const core=document.getElementById('p-deg')?.value&&document.getElementById('p-branch')?.value&&document.getElementById('p-rtype')?.value&&state.skills?.length;
+  if(badge)badge.textContent=core?'Ready':'Incomplete';
 }
 function saveSett(){toast('Configuration synced.');}
 function qa(q){sendPrompt(q);}
@@ -955,12 +923,6 @@ function doChat(){
   const inp=document.getElementById('chat-in'); const q=inp.value.trim(); if(!q)return;
   sendPrompt(q); inp.value='';
 }
-function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
-}
-
 function formatAiReply(text) {
   let safe = escapeHtml(text);
   safe = safe.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
@@ -1001,10 +963,12 @@ async function sendPrompt(p) {
   chatMsgs.scrollTop = chatMsgs.scrollHeight;
 
   try {
+    const {data:sessionData}=await supabaseClient.auth.getSession();const accessToken=sessionData?.session?.access_token;
+    if(!accessToken){loadingBubble.textContent='Session expired, log in again.';return;}
     const response = await fetch('/api/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: p, profile: state.profile || null })
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer '+accessToken },
+      body: JSON.stringify({ message: p.slice(0,2000), accessToken })
     });
     const data = await response.json();
     if (!response.ok) {
