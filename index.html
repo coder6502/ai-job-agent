@@ -568,6 +568,7 @@ async function handleSignUp() {
   
   if (error) return toast(error.message);
   
+  if (!data.session) { closeAuthModal(); return toast('Account created. Confirm your email, then log in.'); }
   currentUserInstance = data.user;
   if(currentUserInstance) {
     const initialProfilePayload = {
@@ -611,8 +612,10 @@ async function pullStateFromCloud() {
   const { data, error } = await supabaseClient
     .from('user_jobs')
     .select('*')
+    .eq('user_id', currentUserInstance.id)
     .order('created_at', { ascending: false });
     
+  if (error) toast('Jobs load failed: ' + error.message);
   if (!error && data) {
     state.jobs = data;
     renderJobs();
@@ -649,6 +652,7 @@ async function pullProfileFromCloud() {
     state.skills = data.skills || [];
     renderTag('skills-list', 'skills');
     calcPc();
+    if(!data.degree || !data.branch || !data.role_type || !(data.skills||[]).length){ sw('profile'); toast('Complete your profile first to get job matches.'); }
   }
 }
 
@@ -702,7 +706,7 @@ async function saveJob() {
     role: role,
     type: document.getElementById('aj-type').value,
     location: document.getElementById('aj-loc').value || 'Remote',
-    match_score: Math.floor(Math.random() * (98 - 75 + 1)) + 75,
+    match_score: 0,
     status: 'Pending'
   };
 
@@ -720,7 +724,7 @@ async function saveJob() {
 async function approveJob(id) {
   const { error } = await supabaseClient.from('user_jobs').update({ status: 'Auto-applied' }).eq('id', id);
   if (error) toast("Sync error: " + error.message);
-  else { toast("Applied successfully."); await pullStateFromCloud(); }
+  else { toast("Marked applied. Complete the form on the company site."); await pullStateFromCloud(); }
 }
 
 async function skipJob(id) {
@@ -799,7 +803,7 @@ function renderDash(){
   const dj = document.getElementById('dash-jobs');
   if(dj) {
     if(!pendingJobs.length) {
-      dj.innerHTML = '<div class="empty">No outstanding matches evaluated.</div>';
+      dj.innerHTML = '<div class="empty">No jobs yet. Complete your profile, then scan for jobs.</div>';
       return;
     }
     dj.innerHTML=pendingJobs.slice(0,3).map(j=>{
@@ -813,8 +817,8 @@ function renderDash(){
         <div class="jc-bot" style="margin-top:10px">
           <span style="font-size:11px;color:var(--color-text-secondary)">${j.type || 'Full-time'}</span>
           <div style="display:flex;gap:6px">
-            <button onclick="window.open('${j.apply_url || '#'}', '_blank'); approveJob(${j.id})" style="font-size:11px;padding:4px 10px" class="bp">Apply ↗</button>
-            <button onclick="skipJob(${j.id})" style="font-size:11px;padding:4px 10px">Skip</button>
+            <button onclick="window.open('${j.apply_url || '#'}', '_blank'); approveJob('${j.id}')" style="font-size:11px;padding:4px 10px" class="bp">Apply ↗</button>
+            <button onclick="skipJob('${j.id}')" style="font-size:11px;padding:4px 10px">Skip</button>
           </div>
         </div>
       </div>`;
@@ -842,8 +846,8 @@ function renderJobs(){
       <div class="jc-bot" style="margin-top:12px">
         <span style="font-size:11px;color:var(--color-text-secondary)">${j.location || 'Remote'} · ${j.type || 'Full-time'}</span>
         <div style="display:flex;gap:6px">
-          <button onclick="window.open('${j.apply_url || '#'}', '_blank'); approveJob(${j.id})" style="font-size:11px;padding:4px 10px" class="bp">Apply ↗</button>
-          <button onclick="skipJob(${j.id})" style="font-size:11px;padding:4px 10px">Skip</button>
+          <button onclick="window.open('${j.apply_url || '#'}', '_blank'); approveJob('${j.id}')" style="font-size:11px;padding:4px 10px" class="bp">Apply ↗</button>
+          <button onclick="skipJob('${j.id}')" style="font-size:11px;padding:4px 10px">Skip</button>
         </div>
       </div>
     </div>`;
@@ -885,7 +889,7 @@ function renderApplied(){
       <div class="jc-bot" style="margin-top:12px">
         <span class="badge ${statMap[a.status]||'bgy'}">${a.status}</span>
         <div style="display:flex;gap:6px">
-          <select onchange="updateAppStatus(${a.id},this.value)" style="font-size:11px;padding:3px 6px;width:auto">
+          <select onchange="updateAppStatus('${a.id}',this.value)" style="font-size:11px;padding:3px 6px;width:auto">
             ${['Auto-applied','Manually applied','Interview','Rejected','Offered'].map(s=>`<option${s===a.status?' selected':''}>${s}</option>`).join('')}
           </select>
         </div>
@@ -1015,5 +1019,5 @@ async function sendPrompt(p) {
   chatMsgs.scrollTop = chatMsgs.scrollHeight;
 }
 </script>
-</body>
+<script>document.addEventListener('keydown',e=>{if(e.key==='Escape')closeAuthModal()});</script></body>
 </html>
