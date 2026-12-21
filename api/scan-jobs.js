@@ -134,7 +134,7 @@ function buildSearchQueries(profile) {
   const role=(profile?.role_type||'').toLowerCase();
   if(isTechProfile(profile)){queries.push('software developer fresher','web developer intern','python developer fresher','junior software developer');}
   else if(branch){queries.push(`${branch} fresher`,`${branch} intern`);}
-  return Array.from(new Set(queries)).slice(0, 6);
+  return Array.from(new Set(queries)).slice(0, 4);
 }
 
 // --- Primary source: Adzuna India, filtered by the user's own skills/role ---
@@ -389,7 +389,7 @@ Resume summary: not provided
 [${i}] Company: ${j.company}
 Title: ${j.role}
 Location: ${j.location}
-Description excerpt: ${(j.description || '').slice(0, 500)}
+Description excerpt: ${(j.description || '').slice(0, 250)}
 `).join('\n');
 
   const prompt = `You are an expert recruiter across ALL industries (not just tech) — the candidate below may be in engineering, commerce, healthcare, sales, or any other field. Score how well this candidate genuinely fits EACH job below, from 0-100, based on real qualification fit. Weigh ALL of the following, not just isolated keyword overlap:
@@ -623,11 +623,11 @@ export default async function handler(req, res) {
       bySource[src].sort((a, b) => b.keyword_score - a.keyword_score);
     });
 
-    const PER_SOURCE_CAP = 12; // e.g. up to 6 from Adzuna, 6 from Jooble, 6 from ATS
+    const PER_SOURCE_CAP = 8; // e.g. up to 6 from Adzuna, 6 from Jooble, 6 from ATS
     const prefiltered = Object.values(bySource)
       .flatMap(list => list.slice(0, PER_SOURCE_CAP))
       .sort((a, b) => b.keyword_score - a.keyword_score)
-      .slice(0, 40);
+      .slice(0, 24);
 
     if (prefiltered.length === 0) {
       return res.status(200).json({
@@ -728,7 +728,7 @@ export default async function handler(req, res) {
         match_score: j.match_score,
         status: 'Pending',
         apply_url: j.apply_url,
-        source: j.source
+        source: j.source, match_reason: j.match_reason||''
       }));
 
     if (newRows.length === 0) {
@@ -757,7 +757,7 @@ export default async function handler(req, res) {
     });
 
     if (!insertRes.ok) {
-      const errText = await insertRes.text();
+      const errText = await insertRes.text(); if(/match_reason/.test(errText)){const retry=await fetchT(`${supabaseUrl}/rest/v1/user_jobs`,{method:'POST',headers:{'Content-Type':'application/json','apikey':supabaseKey,'Authorization':`Bearer ${accessToken||supabaseKey}`,'Prefer':'return=minimal'},body:JSON.stringify(newRows.map(({match_reason,...r})=>r))}); if(retry.ok) return res.status(200).json({inserted:newRows.length});}
       console.error('Supabase insert failed',errText);return res.status(502).json({ error: 'Supabase insert failed' });
     }
 
@@ -774,6 +774,6 @@ export default async function handler(req, res) {
     });
   } catch (err) {
     console.error('Scan jobs crash:', err);
-    return res.status(500).json({ error: 'Internal server error' });
+    return res.status(500).json({ error: 'Internal server error', detail: String(err?.message||err).slice(0,200) });
   }
 }
