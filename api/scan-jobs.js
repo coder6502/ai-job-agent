@@ -367,6 +367,19 @@ function passesExperienceFilter(job, profile) {
   return requiredYears <= 1; // freshers/interns realistically qualify for 0-1 year requirements
 }
 
+function passesEligibilityFilter(job, profile){
+  const text=`${job.role} ${job.description||''}`.toLowerCase();
+  const degree=(profile?.degree||'').toLowerCase();
+  const requiresBTech=/\b(b\.?tech|b\.?e\.?|m\.?tech|mca|ph\.?d)\b/.test(text);
+  const acceptsBSc=/\b(b\.?sc|bachelor|graduate|any degree|computer science)\b/.test(text);
+  if(requiresBTech && !acceptsBSc && /b\.?sc/.test(degree)) return false;
+  if(isEarlyCareer(profile)){
+    const range=text.match(/(\d+)\s*-\s*\d+\s*years?/); if(range && +range[1]>1) return false;
+    const min=text.match(/(?:minimum|min\.?|at least)\s*(\d+)\s*years?/); if(min && +min[1]>1) return false;
+    if(/\b(2|3|4|5|6|7|8|9|10)\+\s*years?/.test(text)) return false;
+  }
+  return true;
+}
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 
 // --- AI-powered scoring: ask Gemini to genuinely assess fit, not just count keyword hits ---
