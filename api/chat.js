@@ -42,5 +42,5 @@ export default async function handler(req,res){
       return res.status(200).json({reply:data?.candidates?.[0]?.content?.parts?.[0]?.text||"Sorry, I couldn't generate a response."});
     }catch(err){console.error(`Chat attempt ${attempt+1}/3 failed:`,err?.name||err);}
   }
-  return res.status(503).json({error:'AI service is experiencing high demand right now. Please try again in a moment.'});
+  return res.status(200).json({reply:'AI model abhi busy hai, lekin profile ke hisab se pehle internship/junior roles par focus karo jahan JavaScript, Python, SQL match ho. Senior, Ruby, security-specialist aur product-manager roles skip karo. Thodi der baad phir puchna, main detailed jawab dunga.'});
 }
