@@ -642,7 +642,7 @@ async function pullProfileFromCloud() {
   state.profile=data;
   const set=(id,v)=>{document.getElementById(id).value=v||'';};
   set('p-name',data.name);set('p-email',data.email);set('p-phone',data.phone);set('p-loc',data.location);set('p-li',data.linkedin_url);set('p-gh',data.github_url);set('p-deg',data.degree);set('p-branch',data.branch);set('p-yr',data.grad_year);set('p-col',data.college);set('p-cgpa',data.cgpa);set('p-rtype',data.role_type);set('p-wmode',data.work_mode);set('p-summary',data.summary);
-  state.skills=Array.isArray(data.skills)?data.skills:[];renderTag('skills-list','skills');calcPc();
+  state.skills=Array.isArray(data.skills)?data.skills:[];state.locs=Array.isArray(data.preferred_locations)?data.preferred_locations:[];state.cos=Array.isArray(data.target_companies)?data.target_companies:[];renderTag('skills-list','skills');renderTag('locs-list','locs');renderTag('cos-list','cos');calcPc();
   if(!profileComplete()){sw('profile');toast('Complete degree, branch, role type and skills first.');}
 }
 
@@ -665,11 +665,11 @@ async function saveProfile() {
     role_type: document.getElementById('p-rtype').value,
     work_mode: document.getElementById('p-wmode').value,
     summary: document.getElementById('p-summary').value.trim(),
-    skills: state.skills, 
+    skills: state.skills, preferred_locations: state.locs||[], target_companies: state.cos||[],
     updated_at: new Date().toISOString()
   };
 
-  const { error } = await supabaseClient.from('profiles').upsert(profilePayload);
+  let { error } = await supabaseClient.from('profiles').upsert(profilePayload); if(error&&/preferred_locations|target_companies/.test(error.message||'')){const{preferred_locations,target_companies,...rest}=profilePayload;({error}=await supabaseClient.from('profiles').upsert(rest));}
   if (error) {
     toast("Profile sync failure: " + error.message);
    } else {
@@ -808,7 +808,7 @@ function renderDash(){
           <div><div class="jc-co">${escapeHtml(j.company)}</div><div class="jc-role">${escapeHtml(j.role)} · ${escapeHtml(j.location || 'Remote')}</div></div>
           <div class="match-ring" style="background:${mc.bg};color:${mc.col};border-color:${mc.bd}">${scoreLabel}</div>
         </div>
-        <div class="jc-bot" style="margin-top:10px">
+        ${j.match_reason?`<div style="font-size:11px;margin-top:8px">${escapeHtml(j.match_reason)}${j.source?` · Source: ${escapeHtml(j.source)}`:``}</div>`:j.source?`<div style="font-size:11px;margin-top:8px">Source: ${escapeHtml(j.source)}</div>`:``}<div class="jc-bot" style="margin-top:10px">
           <span style="font-size:11px;color:var(--color-text-secondary)">${escapeHtml(j.type || 'Full-time')}</span>
           <div style="display:flex;gap:6px">
             <button data-id="${escapeHtml(j.id)}" onclick="applyJobById(this.dataset.id)" style="font-size:11px;padding:4px 10px" class="bp">Apply ↗</button>
@@ -837,7 +837,7 @@ function renderJobs(){
         <div><div class="jc-co">${escapeHtml(j.company)}</div><div class="jc-role">${escapeHtml(j.role)}</div></div>
         <div class="match-ring" style="background:${mc.bg};color:${mc.col};border-color:${mc.bd}">${scoreLabel}</div>
       </div>
-      <div class="jc-bot" style="margin-top:12px">
+      ${j.match_reason?`<div style="font-size:11px;margin-top:8px">${escapeHtml(j.match_reason)}${j.source?` · Source: ${escapeHtml(j.source)}`:``}</div>`:j.source?`<div style="font-size:11px;margin-top:8px">Source: ${escapeHtml(j.source)}</div>`:``}<div class="jc-bot" style="margin-top:12px">
         <span style="font-size:11px;color:var(--color-text-secondary)">${escapeHtml(j.location || 'Remote')} · ${escapeHtml(j.type || 'Full-time')}</span>
         <div style="display:flex;gap:6px">
           <button data-id="${escapeHtml(j.id)}" onclick="applyJobById(this.dataset.id)" style="font-size:11px;padding:4px 10px" class="bp">Apply ↗</button>
@@ -880,7 +880,7 @@ function renderApplied(){
         <div><div class="jc-co">${escapeHtml(a.company)}</div><div class="jc-role">${escapeHtml(a.role)}</div></div>
         <div class="match-ring" style="background:${matchColor(score).bg};color:${matchColor(score).col};border-color:${matchColor(score).bd}">${scoreLabel}</div>
       </div>
-      <div class="jc-bot" style="margin-top:12px">
+      ${j.match_reason?`<div style="font-size:11px;margin-top:8px">${escapeHtml(j.match_reason)}${j.source?` · Source: ${escapeHtml(j.source)}`:``}</div>`:j.source?`<div style="font-size:11px;margin-top:8px">Source: ${escapeHtml(j.source)}</div>`:``}<div class="jc-bot" style="margin-top:12px">
         <span class="badge ${statMap[a.status]||'bgy'}">${escapeHtml(a.status)}</span>
         <div style="display:flex;gap:6px">
           <select data-id="${escapeHtml(a.id)}" onchange="updateAppStatus(this.dataset.id,this.value)" style="font-size:11px;padding:3px 6px;width:auto">

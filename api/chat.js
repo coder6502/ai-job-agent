@@ -31,12 +31,12 @@ export default async function handler(req,res){
   const contextPrefix=safeProfile
     ?`You are an AI job search assistant. Candidate (non-identifying profile): ${JSON.stringify(safeProfile)}. Keep answers practical.\n\nUser message: `
     :`You are an AI job search assistant. Keep answers practical and actionable.\n\nUser message: `;
-  for(let attempt=0;attempt<3;attempt++){
+  const models=[process.env.GEMINI_MODEL||'gemini-3.6-flash','gemini-2.5-flash-lite','gemini-2.5-flash']; for(let attempt=0;attempt<models.length;attempt++){
     try{
-      const response=await fetchT(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL||'gemini-3.6-flash'}:generateContent?key=${GEMINI_API_KEY}`,
+      const response=await fetchT(`https://generativelanguage.googleapis.com/v1beta/models/${models[attempt]}:generateContent?key=${GEMINI_API_KEY}`,
         {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:contextPrefix+message}]}]})},20000);
-      if(response.status===503){await response.text().catch(()=>{});if(attempt<2){await new Promise(r=>setTimeout(r,1000*(attempt+1)));continue;}break;}
-      if(response.status===429){await response.text().catch(()=>{});return res.status(429).json({error:'AI service is temporarily at capacity. Please try again later.'});}
+      if(response.status===503||response.status===404){await response.text().catch(()=>{});continue;}
+      if(response.status===429){await response.text().catch(()=>{});continue;}
       if(!response.ok){console.error('Gemini API error',response.status,await response.text().catch(()=>''));return res.status(502).json({error:'AI service error'});}
       const data=await response.json();
       return res.status(200).json({reply:data?.candidates?.[0]?.content?.parts?.[0]?.text||"Sorry, I couldn't generate a response."});
