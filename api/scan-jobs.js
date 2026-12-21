@@ -131,7 +131,10 @@ function buildSearchQueries(profile) {
   if (branch) queries.push(branch);
 
   // Dedupe and cap at 3 — more than that risks hitting Adzuna/Jooble's free-tier rate limits.
-  return Array.from(new Set(queries)).slice(0, 3);
+  const role=(profile?.role_type||'').toLowerCase();
+  if(isTechProfile(profile)){queries.push('software developer fresher','web developer intern','python developer fresher','junior software developer');}
+  else if(branch){queries.push(`${branch} fresher`,`${branch} intern`);}
+  return Array.from(new Set(queries)).slice(0, 6);
 }
 
 // --- Primary source: Adzuna India, filtered by the user's own skills/role ---
@@ -142,15 +145,15 @@ async function fetchAdzunaJobs(profile) {
   }
 
   const queries = buildSearchQueries(profile);
-  const isIntern = (profile?.role_type || '').toLowerCase().includes('intern');
+  const isIntern = /intern|both/.test((profile?.role_type || '').toLowerCase());
 
   const runQuery = async (query) => {
     const params = new URLSearchParams({
       app_id: ADZUNA_APP_ID,
       app_key: ADZUNA_APP_KEY,
-      results_per_page: '20',
+      results_per_page: '50',
       what: query,
-      ...(isIntern ? { what_phrase: 'intern' } : {})
+      ...(/intern/.test(query) ? { what_phrase: 'intern' } : {})
     });
     try {
       const res = await fetchT(`https://api.adzuna.com/v1/api/jobs/in/search/1?${params.toString()}`);
@@ -191,13 +194,13 @@ async function fetchJSearchJobs(profile) {
 
   // JSearch's free tier has a much tighter request budget than Adzuna/Jooble —
   // use only the single strongest query instead of all 3 to avoid burning quota fast.
-  const queries = buildSearchQueries(profile).slice(0, 1);
+  const queries = buildSearchQueries(profile).slice(0, 2);
   const isIntern = (profile?.role_type || '').toLowerCase().includes('intern');
 
   const runQuery = async (query) => {
     try {
-      const fullQuery = `${query} in India${isIntern ? ' internship' : ''}`;
-      const params = new URLSearchParams({ query: fullQuery, page: '1', num_pages: '1', country: 'in' });
+      const fullQuery = `${query} in India${/intern/.test(query) ? ' internship' : ' fresher entry level'}`;
+      const params = new URLSearchParams({ query: fullQuery, page: '1', num_pages: '2', country: 'in' });
       const res = await fetchT(`https://jsearch.p.rapidapi.com/search?${params.toString()}`, {
         headers: {
           'X-RapidAPI-Key': RAPIDAPI_KEY,
@@ -411,7 +414,7 @@ Respond with ONLY a JSON array, no other text, in this exact format. Keep "reaso
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const res = await fetchT(
-          `https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL || "gemini-3.6-flash"}:generateContent?key=${GEMINI_API_KEY}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${[process.env.GEMINI_MODEL||"gemini-3.6-flash","gemini-2.5-flash-lite","gemini-2.5-flash"][attempt]}:generateContent?key=${GEMINI_API_KEY}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -427,12 +430,7 @@ Respond with ONLY a JSON array, no other text, in this exact format. Keep "reaso
           await new Promise(r => setTimeout(r, 1000 * (attempt + 1))); // 1s, 2s backoff
           continue;
         }
-        if (res.status === 429) {
-          // Daily/rate quota exhausted — retrying won't help within our time budget, fail fast
-          lastError = await res.text();
-          console.error('Gemini quota exhausted, not retrying:', lastError);
-          return null;
-        }
+        if (res.status === 429 || res.status === 404) { lastError = await res.text(); continue; }
         if (!res.ok) {
           console.error('Gemini scoring API error:', await res.text());
           return null;
@@ -524,8 +522,8 @@ function scoreMatch(job, profile) {
   // A job with zero skill overlap shouldn't be shown as a "match" at all
   if (matched === 0) return null;
 
-  const skillCoverage = matched / skills.length; // 0..1
-  let score = Math.round(skillCoverage * 80); // skills carry most of the weight, no artificial floor
+  const skillCoverage = matched / Math.min(skills.length, 8);
+  let score = Math.round(30 + Math.min(1,skillCoverage) * 55); // skills carry most of the weight, no artificial floor
 
   if (branch && text.includes(branch.split(' ')[0])) score += 8;
   if (roleType.includes('intern') && /intern/.test(text)) score += 12;
@@ -577,7 +575,7 @@ export default async function handler(req, res) {
 
     let allJobs = [...adzunaResults, ...joobleResults, ...jsearchResults, ...secondary];
 
-    const isIntern = (profile?.role_type || '').toLowerCase().includes('intern');
+    const isIntern = (profile?.role_type || '').toLowerCase()==='internship';
     if (isIntern) {
       allJobs = allJobs.filter(j => /intern|junior|entry|graduate|new grad/i.test(j.role));
     }
@@ -593,8 +591,10 @@ export default async function handler(req, res) {
     // Filter out Finance/Legal/HR/Operations postings that leaked in from a tech company's
     // full job board — irrelevant to a tech-track candidate regardless of keyword overlap.
     allJobs = allJobs.filter(j => passesNonTechDepartmentFilter(j, profile));
+    allJobs = allJobs.filter(j => passesEligibilityFilter(j, profile));
 
     // Cross-source dedup: Adzuna/Jooble/ATS often surface the exact same posting
+    allJobs.forEach(j=>{if(/@/.test(j.company||'')) j.company='Company (via '+j.source+')';});
     const seenInBatch = new Set();
     allJobs = allJobs.filter(j => {
       const key = `${j.company}|${j.role}`.toLowerCase().trim();
@@ -623,11 +623,11 @@ export default async function handler(req, res) {
       bySource[src].sort((a, b) => b.keyword_score - a.keyword_score);
     });
 
-    const PER_SOURCE_CAP = 6; // e.g. up to 6 from Adzuna, 6 from Jooble, 6 from ATS
+    const PER_SOURCE_CAP = 12; // e.g. up to 6 from Adzuna, 6 from Jooble, 6 from ATS
     const prefiltered = Object.values(bySource)
       .flatMap(list => list.slice(0, PER_SOURCE_CAP))
       .sort((a, b) => b.keyword_score - a.keyword_score)
-      .slice(0, 20); // overall cap to keep the AI call fast
+      .slice(0, 40);
 
     if (prefiltered.length === 0) {
       return res.status(200).json({
@@ -661,14 +661,14 @@ export default async function handler(req, res) {
         })
         .filter(j => j !== null && j.match_score >= AI_SCORE_THRESHOLD)
         .sort((a, b) => b.match_score - a.match_score)
-        .slice(0, 20);
+        .slice(0, 40);
     } else {
       // Fallback: AI unavailable or failed — use the keyword score already computed
       scored = prefiltered
         .filter(j => j.keyword_score >= FALLBACK_SCORE_THRESHOLD)
         .map(j => ({ ...j, match_score: j.keyword_score }))
         .sort((a, b) => b.match_score - a.match_score)
-        .slice(0, 20);
+        .slice(0, 40);
     }
 
     if (scored.length === 0) {
