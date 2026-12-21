@@ -227,6 +227,13 @@ button{min-height:44px}
  input,select,textarea{font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){body::before{animation:none}.job-card,.panel{animation:none}}
+
+/* glitch fixes */
+.card,.job-card,.m,input,select,textarea{background:rgba(13,18,32,.96)!important}
+.tabs{position:relative!important;top:auto!important}
+.job-card{min-height:0!important}
+.tag{width:auto!important;max-width:max-content}
+@media(max-width:768px){.tabs{position:fixed!important}}
 </style>
 </head>
 <body><canvas id="fx-canvas"></canvas><script>(function(){if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;var c=document.getElementById('fx-canvas'),x=c.getContext('2d'),w,h,ps=[];function rs(){w=c.width=innerWidth;h=c.height=innerHeight;var n=innerWidth<768?55:130;ps=Array.from({length:n},function(){return{x:Math.random()*w,y:Math.random()*h,r:Math.random()*1.6+.3,s:Math.random()*.35+.08,o:Math.random()*.7+.2}})}rs();addEventListener('resize',rs);(function loop(){x.clearRect(0,0,w,h);ps.forEach(function(p){p.y-=p.s;if(p.y<0){p.y=h;p.x=Math.random()*w}x.beginPath();x.arc(p.x,p.y,p.r,0,7);x.fillStyle='rgba(165,180,252,'+p.o+')';x.fill()});requestAnimationFrame(loop)})()})();</script>
@@ -767,7 +774,7 @@ async function updateAppStatus(id, val) {
 }
 
 // --- RENDER COMPONENT CONTROLLERS ---
-function sw(name){
+function swScrollTop(){window.scrollTo({top:0,behavior:'instant'})} function sw(name){swScrollTop();
   if(name==='jobs'&&currentUserInstance&&!profileComplete()){name='profile';toast('Complete degree, branch, role type and skills first.');}
   const tabs=['dash','profile','jobs','applied','settings','ai'];
   document.querySelectorAll('.tab').forEach((t,i)=>{t.classList.remove('active');if(tabs[i]===name)t.classList.add('active')});
