@@ -244,6 +244,7 @@ input:checked+.slider:before{transform:translateX(18px);background:white}
       <input type="password" id="auth-pwd" placeholder="••••••••">
     </div>
     <button class="bp" onclick="handleLogin()" style="width:100%; margin-top:1.5rem; padding:11px 0;">Log In</button>
+    <div style="text-align:center; margin-top:.75rem; font-size:12px"><span style="color:var(--brand-primary); cursor:pointer; font-weight:600" onclick="handleResetPassword()">Forgot password? Email se reset karo</span></div>
     <div style="text-align:center; margin-top:1.25rem; font-size:12px; color:var(--color-text-secondary)">
       Don't have an account? <span style="color:var(--brand-primary); cursor:pointer; font-weight:600;" onclick="toggleAuthModalView('signup')">Sign Up</span>
     </div>
@@ -600,6 +601,21 @@ async function handleLogin() {
   
   await enterApp(data.user);toast("Logged in successfully!");
 }
+
+async function handleResetPassword(){
+  const email=document.getElementById('auth-email').value.trim();
+  if(!email)return toast('Pehle apna email likho, phir Forgot password dabao.');
+  const {error}=await supabaseClient.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin});
+  toast(error?error.message:'Password reset email bhej diya hai. Email link se naya password set karo.');
+}
+supabaseClient.auth.onAuthStateChange(async(event)=>{
+  if(event==='PASSWORD_RECOVERY'){
+    const pwd=prompt('Naya password likho (kam se kam 6 characters):');
+    if(!pwd||pwd.length<6)return toast('Password reset cancel ho gaya.');
+    const {error}=await supabaseClient.auth.updateUser({password:pwd});
+    toast(error?error.message:'Password reset ho gaya. Ab login karo.');
+  }
+});
 
 async function pullStateFromCloud() {
   if (!currentUserInstance) return;
