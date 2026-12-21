@@ -7,6 +7,7 @@ export const config = {
   maxDuration: 30 // give the multi-query search + link-liveness check enough headroom
 };
 
+const fetchT=(url,opts={},ms=10000)=>fetch(url,{...opts,signal:opts.signal||AbortSignal.timeout(ms)});
 const ADZUNA_APP_ID = process.env.ADZUNA_APP_ID;
 const ADZUNA_APP_KEY = process.env.ADZUNA_APP_KEY;
 const JOOBLE_API_KEY = process.env.JOOBLE_API_KEY;
@@ -151,7 +152,7 @@ async function fetchAdzunaJobs(profile) {
       ...(isIntern ? { what_phrase: 'intern' } : {})
     });
     try {
-      const res = await fetch(`https://api.adzuna.com/v1/api/jobs/in/search/1?${params.toString()}`);
+      const res = await fetchT(`https://api.adzuna.com/v1/api/jobs/in/search/1?${params.toString()}`);
       if (!res.ok) {
         console.error(`Adzuna API error for "${query}":`, await res.text());
         return [];
@@ -196,7 +197,7 @@ async function fetchJSearchJobs(profile) {
     try {
       const fullQuery = `${query} in India${isIntern ? ' internship' : ''}`;
       const params = new URLSearchParams({ query: fullQuery, page: '1', num_pages: '1', country: 'in' });
-      const res = await fetch(`https://jsearch.p.rapidapi.com/search?${params.toString()}`, {
+      const res = await fetchT(`https://jsearch.p.rapidapi.com/search?${params.toString()}`, {
         headers: {
           'X-RapidAPI-Key': RAPIDAPI_KEY,
           'X-RapidAPI-Host': 'jsearch.p.rapidapi.com'
@@ -244,7 +245,7 @@ async function fetchJoobleJobs(profile) {
 
   const runQuery = async (query) => {
     try {
-      const res = await fetch(`https://jooble.org/api/${JOOBLE_API_KEY}`, {
+      const res = await fetchT(`https://jooble.org/api/${JOOBLE_API_KEY}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ keywords: query, location: 'India', page: '1' })
@@ -277,7 +278,7 @@ async function fetchGreenhouseJobs(company) {
   try {
     // content=true pulls the FULL job description, not just the title —
     // without this, skill-matching against Greenhouse jobs was nearly blind.
-    const res = await fetch(`https://boards-api.greenhouse.io/v1/boards/${company}/jobs?content=true`);
+    const res = await fetchT(`https://boards-api.greenhouse.io/v1/boards/${company}/jobs?content=true`);
     if (!res.ok) return [];
     const data = await res.json();
     return (data.jobs || []).map(j => ({
@@ -295,7 +296,7 @@ async function fetchGreenhouseJobs(company) {
 
 async function fetchLeverJobs(company) {
   try {
-    const res = await fetch(`https://api.lever.co/v0/postings/${company}?mode=json`);
+    const res = await fetchT(`https://api.lever.co/v0/postings/${company}?mode=json`);
     if (!res.ok) return [];
     const data = await res.json();
     return (data || []).map(j => ({
@@ -377,7 +378,7 @@ Graduation year: ${profile?.grad_year || 'not specified'}
 Looking for: ${profile?.role_type || 'not specified'}
 Current location: ${profile?.location || 'not specified'}
 Work mode preference: ${profile?.work_mode || 'not specified'}
-Resume summary: ${profile?.summary || 'not provided'}
+Resume summary: not provided
 `.trim();
 
   const jobList = jobs.map((j, i) => `
@@ -408,7 +409,7 @@ Respond with ONLY a JSON array, no other text, in this exact format. Keep "reaso
     let lastError = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const res = await fetch(
+        const res = await fetchT(
           `https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL || "gemini-3.6-flash"}:generateContent?key=${GEMINI_API_KEY}`,
           {
             method: 'POST',
@@ -475,7 +476,7 @@ async function filterLiveLinks(jobs) {
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 3500);
-      const res = await fetch(job.apply_url, { method: 'HEAD', redirect: 'follow', signal: controller.signal });
+      const res = await fetchT(job.apply_url, { method: 'HEAD', redirect: 'follow', signal: controller.signal });
       clearTimeout(timeout);
       return { job, alive: res.status < 400 };
     } catch {
@@ -538,22 +539,25 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { userId, profile, accessToken } = req.body;
+  const { userId } = req.body||{};
+  const accessToken=(req.headers.authorization||'').replace(/^Bearer\s+/i,'')||req.body?.accessToken;
   const supabaseUrl = process.env.SUPABASE_URL || 'https://isfphonwyfujovmxpfcp.supabase.co';
   const supabaseKey = process.env.SUPABASE_ANON_KEY || 'sb_publishable_ogsRWUUMfI7Rzh3s4d4xKA_ewWbxGwQ';
 
   if (!userId || !accessToken) {
     return res.status(401).json({ error: 'Login required' });
   }
-  const meRes = await fetch(`${supabaseUrl}/auth/v1/user`, { headers: { apikey: supabaseKey, Authorization: `Bearer ${accessToken}` } });
+  const meRes = await fetchT(`${supabaseUrl}/auth/v1/user`, { headers: { apikey: supabaseKey, Authorization: `Bearer ${accessToken}` } });
   if (!meRes.ok) return res.status(401).json({ error: 'Session expired, log in again' });
   const me = await meRes.json();
   if (me.id !== userId) return res.status(403).json({ error: 'User mismatch' });
-  if (!profile || !(profile.skills || []).length) {
-    return res.status(200).json({
-      inserted: 0,
-      message: 'Add skills to your profile first — matching needs at least one skill to work from.'
-    });
+  let profile=null;
+  try{
+    const pRes=await fetchT(`${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=degree,branch,role_type,work_mode,grad_year,skills,location`,{headers:{apikey:supabaseKey,Authorization:`Bearer ${accessToken}`}},8000);
+    if(pRes.ok){const rows=await pRes.json();profile=rows?.[0]||null;}
+  }catch{return res.status(502).json({error:'Profile load failed'});}
+  if(!profile||!profile.degree||!profile.branch||!profile.role_type||!Array.isArray(profile.skills)||!profile.skills.length){
+    return res.status(200).json({inserted:0,message:'Complete degree, branch, role type and skills in your profile first.'});
   }
 
   const runTechSources = isTechProfile(profile);
@@ -695,7 +699,7 @@ export default async function handler(req, res) {
     }
 
     // --- Deduplicate against jobs already saved for this user ---
-    const existingRes = await fetch(
+    const existingRes = await fetchT(
       `${supabaseUrl}/rest/v1/user_jobs?user_id=eq.${userId}&select=company,role,apply_url`,
       {
         headers: {
@@ -737,7 +741,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const insertRes = await fetch(`${supabaseUrl}/rest/v1/user_jobs`, {
+    const insertRes = await fetchT(`${supabaseUrl}/rest/v1/user_jobs`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -750,7 +754,7 @@ export default async function handler(req, res) {
 
     if (!insertRes.ok) {
       const errText = await insertRes.text();
-      return res.status(502).json({ error: 'Supabase insert failed', detail: errText });
+      console.error('Supabase insert failed',errText);return res.status(502).json({ error: 'Supabase insert failed' });
     }
 
     return res.status(200).json({
@@ -766,6 +770,6 @@ export default async function handler(req, res) {
     });
   } catch (err) {
     console.error('Scan jobs crash:', err);
-    return res.status(500).json({ error: 'Internal server error', detail: err.message });
+    return res.status(500).json({ error: 'Internal server error' });
   }
 }
