@@ -409,7 +409,7 @@ Respond with ONLY a JSON array, no other text, in this exact format. Keep "reaso
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${GEMINI_API_KEY}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL || "gemini-3.6-flash"}:generateContent?key=${GEMINI_API_KEY}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -538,11 +538,17 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { userId, profile, supabaseUrl, supabaseKey, accessToken } = req.body;
+  const { userId, profile, accessToken } = req.body;
+  const supabaseUrl = process.env.SUPABASE_URL || 'https://isfphonwyfujovmxpfcp.supabase.co';
+  const supabaseKey = process.env.SUPABASE_ANON_KEY || 'sb_publishable_ogsRWUUMfI7Rzh3s4d4xKA_ewWbxGwQ';
 
-  if (!userId || !supabaseUrl || !supabaseKey) {
-    return res.status(400).json({ error: 'Missing userId, supabaseUrl, or supabaseKey' });
+  if (!userId || !accessToken) {
+    return res.status(401).json({ error: 'Login required' });
   }
+  const meRes = await fetch(`${supabaseUrl}/auth/v1/user`, { headers: { apikey: supabaseKey, Authorization: `Bearer ${accessToken}` } });
+  if (!meRes.ok) return res.status(401).json({ error: 'Session expired, log in again' });
+  const me = await meRes.json();
+  if (me.id !== userId) return res.status(403).json({ error: 'User mismatch' });
   if (!profile || !(profile.skills || []).length) {
     return res.status(200).json({
       inserted: 0,
