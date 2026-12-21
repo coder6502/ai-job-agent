@@ -4,7 +4,7 @@
 // Deduplicates against jobs already saved for this user before inserting.
 
 export const config = {
-  maxDuration: 30 // give the multi-query search + link-liveness check enough headroom
+  maxDuration: 60 // give the multi-query search + link-liveness check enough headroom
 };
 
 const fetchT=(url,opts={},ms=10000)=>fetch(url,{...opts,signal:opts.signal||AbortSignal.timeout(ms)});
@@ -562,13 +562,16 @@ export default async function handler(req, res) {
   const runTechSources = isTechProfile(profile);
 
   try {
-    const [adzunaResults, joobleResults, jsearchResults, greenhouseResults, leverResults] = await Promise.all([
-      fetchAdzunaJobs(profile),
-      fetchJoobleJobs(profile),
-      fetchJSearchJobs(profile),
-      runTechSources ? Promise.all(GREENHOUSE_COMPANIES.map(fetchGreenhouseJobs)).then(r => r.flat()) : Promise.resolve([]),
-      runTechSources ? Promise.all(LEVER_COMPANIES.map(fetchLeverJobs)).then(r => r.flat()) : Promise.resolve([])
+    const [adzunaResults, joobleResults, jsearchResults] = await Promise.all([
+      fetchAdzunaJobs(profile), fetchJoobleJobs(profile), fetchJSearchJobs(profile)
     ]);
+    let greenhouseResults=[], leverResults=[];
+    if(runTechSources && adzunaResults.length+joobleResults.length+jsearchResults.length < 30){
+      [greenhouseResults, leverResults] = await Promise.all([
+        Promise.all(GREENHOUSE_COMPANIES.slice(0,8).map(fetchGreenhouseJobs)).then(r=>r.flat()),
+        Promise.all(LEVER_COMPANIES.slice(0,5).map(fetchLeverJobs)).then(r=>r.flat())
+      ]);
+    }
 
     // Greenhouse/Lever have no location filter built in — enforce India/remote here
     const secondary = [...greenhouseResults, ...leverResults].filter(j => isIndiaLocation(j.location));
