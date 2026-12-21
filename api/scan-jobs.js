@@ -39,7 +39,8 @@ function isTechProfile(profile) {
 
 const INDIA_LOCATION_HINTS = [
   'india', 'bengaluru', 'bangalore', 'hyderabad', 'mumbai', 'pune', 'chennai',
-  'delhi', 'gurgaon', 'gurugram', 'noida', 'kolkata', 'ahmedabad'
+  'delhi', 'gurgaon', 'gurugram', 'noida', 'kolkata', 'ahmedabad', 'nashik',
+  'nagpur', 'indore', 'jaipur', 'lucknow', 'kochi', 'coimbatore', 'surat'
 ];
 
 function isIndiaLocation(loc) {
@@ -540,7 +541,7 @@ export default async function handler(req, res) {
   }
 
   const { userId } = req.body||{};
-  const accessToken=(req.headers.authorization||'').replace(/^Bearer\s+/i,'')||req.body?.accessToken;
+  const accessToken=(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
   const supabaseUrl = process.env.SUPABASE_URL || 'https://isfphonwyfujovmxpfcp.supabase.co';
   const supabaseKey = process.env.SUPABASE_ANON_KEY || 'sb_publishable_ogsRWUUMfI7Rzh3s4d4xKA_ewWbxGwQ';
 
@@ -651,9 +652,12 @@ export default async function handler(req, res) {
     if (aiResults && Array.isArray(aiResults)) {
       scored = aiResults
         .map(r => {
-          const job = prefiltered[r.index];
-          if (!job) return null;
-          return { ...job, match_score: Math.round(r.score), match_reason: r.reason };
+          const idx = Number.isInteger(r?.index) ? r.index : -1;
+          const job = prefiltered[idx];
+          const score = Number(r?.score);
+          if (!job || !Number.isFinite(score)) return null;
+          const reason = typeof r.reason === 'string' ? r.reason.slice(0, 300) : '';
+          return { ...job, match_score: Math.max(0, Math.min(100, Math.round(score))), match_reason: reason };
         })
         .filter(j => j !== null && j.match_score >= AI_SCORE_THRESHOLD)
         .sort((a, b) => b.match_score - a.match_score)

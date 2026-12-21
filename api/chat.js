@@ -9,7 +9,7 @@ export default async function handler(req,res){
   const message=body.message;
   if(!message||typeof message!=='string'||!message.trim())return res.status(400).json({error:'Missing "message" in request body'});
   if(message.length>2000)return res.status(413).json({error:'Message too long (max 2000 characters)'});
-  const accessToken=(req.headers.authorization||'').replace(/^Bearer\s+/i,'')||body.accessToken;
+  const accessToken=(req.headers.authorization||'').replace(/^Bearer\s+/i,'');
   if(!accessToken)return res.status(401).json({error:'Login required'});
   let me;
   try{
